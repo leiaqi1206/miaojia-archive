@@ -10,18 +10,21 @@ type Cat = {
   breed: string
   birthday: string
   gender: string
+  weight: number | null
   personality: string
   notes: string
   createdAt: string
   updatedAt: string
 }
 
-type CatForm = Omit<Cat, 'id' | 'createdAt' | 'updatedAt'>
+type CatForm = Omit<Cat, 'id' | 'createdAt' | 'updatedAt' | 'weight'> & { weight: string }
 type View = 'home' | 'list' | 'form' | 'detail'
 
 const STORAGE_KEY = 'miaojia-cat-archives-v1'
+const MIN_CAT_WEIGHT_KG = 0.1
+const MAX_CAT_WEIGHT_KG = 15
 const emptyForm = (): CatForm => ({
-  name: '', photo: '', breed: '', birthday: '', gender: '', personality: '', notes: '',
+  name: '', photo: '', breed: '', birthday: '', gender: '', weight: '', personality: '', notes: '',
 })
 
 const cats = ref<Cat[]>([])
@@ -30,6 +33,7 @@ const selectedId = ref('')
 const form = ref<CatForm>(emptyForm())
 const editingId = ref('')
 const nameError = ref('')
+const weightError = ref('')
 const photoError = ref('')
 const storageError = ref('')
 const notice = ref('')
@@ -52,7 +56,7 @@ function loadCats() {
     if (!Array.isArray(parsed)) throw new Error('档案数据格式不正确')
     cats.value = parsed.filter((item): item is Cat => Boolean(
       item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string',
-    ))
+    )).map((item) => ({ ...item, weight: normalizeStoredWeight(item.weight) }))
   } catch {
     storageError.value = '读取档案时遇到问题。原有内容没有被覆盖，请刷新后重试。'
   }
@@ -86,6 +90,7 @@ function startNewCat() {
   editingId.value = ''
   form.value = emptyForm()
   nameError.value = ''
+  weightError.value = ''
   photoError.value = ''
   notice.value = ''
   navigate('/cats/new')
@@ -99,10 +104,12 @@ function editCat(cat: Cat) {
     breed: cat.breed,
     birthday: cat.birthday,
     gender: cat.gender,
+    weight: cat.weight == null ? '' : String(cat.weight),
     personality: cat.personality,
     notes: cat.notes,
   }
   nameError.value = ''
+  weightError.value = ''
   photoError.value = ''
   notice.value = ''
   navigate('/cats/new')
@@ -168,14 +175,35 @@ function removePhoto() {
   photoError.value = ''
 }
 
+function normalizeStoredWeight(value: unknown): number | null {
+  const parsed = parseCatWeight(value == null ? '' : String(value))
+  return parsed === 'invalid' ? null : parsed
+}
+
+function parseCatWeight(value: string | number | null): number | null | 'invalid' {
+  const trimmed = String(value ?? '').trim()
+  if (!trimmed) return null
+  if (!/^(?:0|[1-9]\d?)(?:\.\d)?$/.test(trimmed)) return 'invalid'
+  const weight = Number(trimmed)
+  if (weight < MIN_CAT_WEIGHT_KG || weight > MAX_CAT_WEIGHT_KG) return 'invalid'
+  return weight
+}
+
 async function saveCat() {
   nameError.value = ''
+  weightError.value = ''
   photoError.value = ''
   storageError.value = ''
   const name = form.value.name.trim()
   if (!name) {
     nameError.value = '请填写猫咪名字。'
     document.getElementById('cat-name')?.focus()
+    return
+  }
+  const weight = parseCatWeight(form.value.weight)
+  if (weight === 'invalid') {
+    weightError.value = '体重请填写 0.1 到 15 kg，最多一位小数。'
+    document.getElementById('cat-weight')?.focus()
     return
   }
   if (isReadingPhoto.value) {
@@ -190,6 +218,7 @@ async function saveCat() {
   const previous = cats.value.find((cat) => cat.id === editingId.value)
   const savedCat: Cat = {
     ...form.value,
+    weight,
     name,
     id: previous?.id ?? (window.crypto?.randomUUID?.() ?? `cat-${Date.now()}`),
     createdAt: previous?.createdAt ?? now,
@@ -393,7 +422,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
               <span v-else class="cat-placeholder" aria-hidden="true"><BrandMark /></span>
               <span class="photo-label">家庭档案</span>
             </div>
-            <span class="cat-card-body"><strong>{{ cat.name }}</strong><span>{{ cat.breed || '品种未填写' }}</span><span class="cat-card-meta">{{ cat.gender || '性别未填写' }}<template v-if="cat.birthday"> · {{ formatDate(cat.birthday) }}出生</template></span></span>
+            <span class="cat-card-body"><strong>{{ cat.name }}</strong><span>{{ cat.breed || '品种未填写' }}</span><span class="cat-card-meta">{{ cat.gender || '性别未填写' }}<template v-if="cat.birthday"> · {{ formatDate(cat.birthday) }}出生</template><template v-if="cat.weight != null"> · {{ cat.weight }} kg</template></span></span>
             <span class="cat-card-arrow" aria-hidden="true">↗</span>
           </button>
           <button class="cat-add-card" type="button" @click="startNewCat"><span>＋</span><strong>添加另一只猫</strong><small>继续为家人建立档案</small></button>
@@ -423,6 +452,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
               <label class="field" for="cat-breed"><span>品种</span><input id="cat-breed" v-model="form.breed" type="text" maxlength="60" placeholder="例如：中华田园猫" /></label>
               <label class="field" for="cat-birthday"><span>生日</span><input id="cat-birthday" v-model="form.birthday" type="date" :max="new Date().toISOString().slice(0, 10)" /></label>
               <label class="field" for="cat-gender"><span>性别</span><select id="cat-gender" v-model="form.gender"><option value="">暂不填写</option><option value="公猫">公猫</option><option value="母猫">母猫</option><option value="未知">不确定</option></select></label>
+              <label class="field" for="cat-weight"><span>体重 (kg)</span><input id="cat-weight" v-model="form.weight" type="number" inputmode="decimal" min="0.1" max="15" step="0.1" placeholder="例如：4.5" :aria-invalid="Boolean(weightError)" aria-describedby="weight-hint weight-error" /><small id="weight-hint">选填，范围 0.1–15 kg，最多一位小数。</small><small v-if="weightError" id="weight-error" class="field-error">{{ weightError }}</small></label>
               <label class="field field-wide" for="cat-personality"><span>性格关键词</span><input id="cat-personality" v-model="form.personality" type="text" maxlength="100" placeholder="例如：亲人、爱晒太阳、胆子小" /><small>用逗号分开几个词就可以。</small></label>
             </div>
           </section>
@@ -450,7 +480,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
         <section v-if="selectedCat" class="cat-detail">
           <div class="detail-photo"><img v-if="selectedCat.photo" :src="selectedCat.photo" :alt="`${selectedCat.name}的照片`" /><BrandMark v-else class="detail-placeholder-icon" /><div class="detail-photo-tape" aria-hidden="true"></div></div>
           <div class="detail-content"><p class="eyebrow">喵家档案 · 家庭成员</p><h1>{{ selectedCat.name }}</h1><p class="detail-breed">{{ selectedCat.breed || '品种未填写' }}</p>
-            <dl class="detail-fields"><div><dt>生日</dt><dd>{{ formatDate(selectedCat.birthday) }}</dd></div><div><dt>性别</dt><dd>{{ selectedCat.gender || '还没有填写' }}</dd></div><div class="detail-field-wide"><dt>性格关键词</dt><dd>{{ selectedCat.personality || '还没有填写' }}</dd></div><div class="detail-field-wide"><dt>想记下的话</dt><dd class="detail-notes">{{ selectedCat.notes || '还没有留下备注。之后可以在编辑档案时补充。' }}</dd></div></dl>
+            <dl class="detail-fields"><div><dt>生日</dt><dd>{{ formatDate(selectedCat.birthday) }}</dd></div><div><dt>性别</dt><dd>{{ selectedCat.gender || '还没有填写' }}</dd></div><div><dt>体重</dt><dd>{{ selectedCat.weight == null ? '还没有填写' : `${selectedCat.weight} kg` }}</dd></div><div class="detail-field-wide"><dt>性格关键词</dt><dd>{{ selectedCat.personality || '还没有填写' }}</dd></div><div class="detail-field-wide"><dt>想记下的话</dt><dd class="detail-notes">{{ selectedCat.notes || '还没有留下备注。之后可以在编辑档案时补充。' }}</dd></div></dl>
             <p class="detail-updated">最近保存于 {{ formatDate(selectedCat.updatedAt.slice(0, 10)) }}</p>
             <div class="detail-actions"><button class="btn btn-primary" type="button" @click="editCat(selectedCat)">编辑档案</button><button class="btn btn-secondary" type="button" @click="navigate('/cats')">查看其他猫咪</button><button class="text-button delete-button" type="button" @click="deleteCat(selectedCat)">删除档案</button></div>
           </div>
