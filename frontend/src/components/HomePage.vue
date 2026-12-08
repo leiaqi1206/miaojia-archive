@@ -5,6 +5,7 @@ import FeatureIcon from './FeatureIcon.vue'
 import ReminderList from './ReminderList.vue'
 import { navigate, startNewCat } from '../router'
 import { currentUser } from '../session'
+import { cats } from '../cats'
 
 const features = [
   { icon: 'profile', title: '基本资料', text: '名字、品种、生日和照片，每只猫一份自己的档案。' },
@@ -24,17 +25,21 @@ const steps = [
   <header class="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="#/"><BrandMark />喵家档案</a>
-      <nav class="nav" aria-label="页面导航">
+      <nav v-if="!currentUser" class="nav" aria-label="页面导航">
         <a href="#features">功能</a>
         <a href="#steps">使用方法</a>
         <a href="#start">开始</a>
+      </nav>
+      <nav v-else class="nav" aria-label="照护总览导航">
+        <a href="#dashboard-reminders">提醒</a>
+        <a href="#dashboard-cats">猫咪</a>
       </nav>
       <AccountBar />
     </div>
   </header>
 
   <main id="main" tabindex="-1">
-    <section id="top" class="container hero" aria-labelledby="hero-title">
+    <section v-if="!currentUser" id="top" class="container hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="eyebrow">多猫家庭记录系统</p>
         <h1 id="hero-title">每一只猫，<br />都有自己的档案</h1>
@@ -52,13 +57,40 @@ const steps = [
       </div>
     </section>
 
-    <section v-if="currentUser" class="section home-reminders">
-      <div class="container">
-        <ReminderList />
+    <section v-if="currentUser" class="container dashboard" aria-labelledby="dashboard-title">
+      <div class="dashboard-head">
+        <div>
+          <p class="eyebrow">照护总览</p>
+          <h1 id="dashboard-title">你好，{{ currentUser.username }}</h1>
+          <p class="lead">今天想为谁记一笔？查看近期照护安排，或打开一只猫的档案。</p>
+        </div>
+        <button class="btn btn-primary" type="button" @click="startNewCat">＋ 添加猫咪</button>
+      </div>
+      <div class="dashboard-grid">
+        <div id="dashboard-reminders" class="dashboard-reminders">
+          <ReminderList />
+        </div>
+        <section id="dashboard-cats" class="dashboard-cats" aria-labelledby="dashboard-cats-title">
+          <div class="record-heading">
+            <div><h2 id="dashboard-cats-title">家里的猫咪</h2><p>选择一只猫，查看它的档案和照护记录。</p></div>
+            <button class="text-button" type="button" @click="navigate('/cats')">全部猫咪 →</button>
+          </div>
+          <div v-if="cats.length" class="dashboard-cat-grid">
+            <button v-for="cat in cats" :key="cat.id" class="dashboard-cat" type="button" @click="navigate(`/cats/${encodeURIComponent(cat.id)}`)">
+              <span class="dashboard-cat-photo"><img v-if="cat.photo" :src="cat.photo" :alt="`${cat.name}的照片`" /><BrandMark v-else /></span>
+              <span class="dashboard-cat-copy"><strong>{{ cat.name }}</strong><small>{{ cat.breed || '品种未填写' }}</small></span>
+              <span class="dashboard-cat-arrow" aria-hidden="true">›</span>
+            </button>
+          </div>
+          <div v-else class="dashboard-empty">
+            <p>还没有猫咪档案。</p>
+            <button class="btn btn-secondary btn-sm" type="button" @click="startNewCat">创建第一份档案</button>
+          </div>
+        </section>
       </div>
     </section>
 
-    <section id="features" class="section" aria-labelledby="features-title">
+    <section v-if="!currentUser" id="features" class="section" aria-labelledby="features-title">
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">功能</p>
@@ -75,7 +107,7 @@ const steps = [
       </div>
     </section>
 
-    <section id="steps" class="section" aria-labelledby="steps-title">
+    <section v-if="!currentUser" id="steps" class="section" aria-labelledby="steps-title">
       <div class="container">
         <div class="section-head"><p class="eyebrow">使用方法</p><h2 id="steps-title">三步开始</h2></div>
         <ol class="steps">
@@ -88,7 +120,7 @@ const steps = [
       </div>
     </section>
 
-    <section id="start" class="section" aria-labelledby="cta-title">
+    <section v-if="!currentUser" id="start" class="section" aria-labelledby="cta-title">
       <div class="container">
         <div class="cta">
           <h2 id="cta-title">为你家的猫建立第一份档案</h2>
