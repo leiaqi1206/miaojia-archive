@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import CareItemPanel from './CareItemPanel.vue'
 
-defineProps<{ catId: string }>()
+defineProps<{ catId: string; previewLimit?: number }>()
+const emit = defineEmits<{ viewAll: [] }>()
 </script>
 
 <template>
-  <CareItemPanel :cat-id="catId" kind="deworm" />
+  <CareItemPanel :cat-id="catId" kind="deworm" :preview-limit="previewLimit" @view-all="emit('viewAll')" />
 </template>

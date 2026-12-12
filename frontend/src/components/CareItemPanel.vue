@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ScheduleFields from './ScheduleFields.vue'
 import { api, errorText } from '../api'
 import { careRevision, touchCare } from '../careRevision'
 import { emptySchedule, formatDate, schedulePayload, scheduleSummary } from '../dates'
 import type { DatedCare, ScheduleInput } from '../types'
 
-const props = defineProps<{ catId: string; kind: 'vaccine' | 'deworm' }>()
+const props = defineProps<{ catId: string; kind: 'vaccine' | 'deworm'; previewLimit?: number }>()
+const emit = defineEmits<{ viewAll: [] }>()
 const records = ref<DatedCare[]>([])
 const error = ref('')
 const open = ref(false)
@@ -16,6 +17,38 @@ const givenOn = ref('')
 const notes = ref('')
 const schedule = ref<ScheduleInput>(emptySchedule())
 const saving = ref(false)
+const page = ref(1)
+const fullPageSize = 10
+
+const isPreview = computed(
+  () => typeof props.previewLimit === 'number' && props.previewLimit > 0,
+)
+
+const hasHiddenInPreview = computed(
+  () => isPreview.value && records.value.length > (props.previewLimit ?? 0),
+)
+
+const totalPages = computed(() => Math.max(1, Math.ceil(records.value.length / fullPageSize)))
+
+const displayedRecords = computed(() => {
+  if (isPreview.value) {
+    return records.value.slice(0, props.previewLimit)
+  }
+  const safePage = Math.min(page.value, totalPages.value)
+  const start = (safePage - 1) * fullPageSize
+  return records.value.slice(start, start + fullPageSize)
+})
+
+watch(
+  () => [props.catId, props.kind, props.previewLimit],
+  () => {
+    page.value = 1
+  },
+)
+
+watch(totalPages, (max) => {
+  if (page.value > max) page.value = max
+})
 
 const copy = {
   vaccine: {
@@ -197,7 +230,7 @@ async function remove(record: DatedCare) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="record in records" :key="record.id">
+          <tr v-for="record in displayedRecords" :key="record.id">
             <td :data-label="copy[kind].item">
               <div class="cell-primary">{{ record.item }}</div>
             </td>
@@ -238,6 +271,34 @@ async function remove(record: DatedCare) {
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="hasHiddenInPreview" class="section-more-bar">
+      <span class="pagination-info tabular">
+        仅展示最近 {{ previewLimit }} 条，共 {{ records.length }} 条{{ copy[kind].title }}
+      </span>
+      <button class="btn btn-secondary btn-xs" type="button" @click="emit('viewAll')">
+        查看全部{{ copy[kind].title }}（{{ records.length }} 条） →
+      </button>
+    </div>
+
+    <div v-else-if="!isPreview && totalPages > 1" class="pagination-bar">
+      <span class="pagination-info tabular">
+        第 {{ page }} / {{ totalPages }} 页 · 共 {{ records.length }} 条记录
+      </span>
+      <div class="pagination-actions">
+        <button class="btn btn-secondary btn-xs" type="button" :disabled="page <= 1" @click="page -= 1">
+          上一页
+        </button>
+        <button
+          class="btn btn-secondary btn-xs"
+          type="button"
+          :disabled="page >= totalPages"
+          @click="page += 1"
+        >
+          下一页
+        </button>
+      </div>
     </div>
   </section>
 </template>

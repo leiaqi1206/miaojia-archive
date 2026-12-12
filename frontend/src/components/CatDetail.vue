@@ -107,6 +107,11 @@ function siblingSubLabel(member: Cat): string {
   return ''
 }
 
+function openCareTab(tab: CareTab) {
+  activeTab.value = tab
+  document.getElementById('care-nav-bar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
 const traits = computed(() => {
   if (!cat.value?.personality) return []
   return cat.value.personality
@@ -333,7 +338,7 @@ async function removeCat() {
     </section>
 
     <!-- 照护记录工作台筛选栏 -->
-    <nav class="care-nav-bar" aria-label="照护记录分类切换">
+    <nav id="care-nav-bar" class="care-nav-bar" aria-label="照护记录分类切换">
       <button
         v-for="tab in tabs"
         :key="tab.id"
@@ -348,11 +353,36 @@ async function removeCat() {
 
     <div class="care-stack">
       <ReminderList v-if="activeTab === 'all' || activeTab === 'reminder'" :cat-id="cat.id" />
-      <WeightPanel v-if="activeTab === 'all' || activeTab === 'weight'" :cat-id="cat.id" />
-      <VaccinePanel v-if="activeTab === 'all' || activeTab === 'vaccine'" :cat-id="cat.id" />
-      <DewormPanel v-if="activeTab === 'all' || activeTab === 'deworm'" :cat-id="cat.id" />
-      <VisitPanel v-if="activeTab === 'all' || activeTab === 'visit'" :cat-id="cat.id" />
-      <DietPanel v-if="activeTab === 'all' || activeTab === 'diet'" :cat-id="cat.id" />
+      <WeightPanel
+        v-if="activeTab === 'all' || activeTab === 'weight'"
+        :cat-id="cat.id"
+        :preview-limit="activeTab === 'all' ? 3 : undefined"
+        @view-all="openCareTab('weight')"
+      />
+      <VaccinePanel
+        v-if="activeTab === 'all' || activeTab === 'vaccine'"
+        :cat-id="cat.id"
+        :preview-limit="activeTab === 'all' ? 3 : undefined"
+        @view-all="openCareTab('vaccine')"
+      />
+      <DewormPanel
+        v-if="activeTab === 'all' || activeTab === 'deworm'"
+        :cat-id="cat.id"
+        :preview-limit="activeTab === 'all' ? 3 : undefined"
+        @view-all="openCareTab('deworm')"
+      />
+      <VisitPanel
+        v-if="activeTab === 'all' || activeTab === 'visit'"
+        :cat-id="cat.id"
+        :preview-limit="activeTab === 'all' ? 3 : undefined"
+        @view-all="openCareTab('visit')"
+      />
+      <DietPanel
+        v-if="activeTab === 'all' || activeTab === 'diet'"
+        :cat-id="cat.id"
+        :preview-limit="activeTab === 'all' ? 3 : undefined"
+        @view-all="openCareTab('diet')"
+      />
     </div>
   </template>
 

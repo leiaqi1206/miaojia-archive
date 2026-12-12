@@ -1856,6 +1856,7 @@ p {
 .care-nav-bar {
   position: sticky;
   top: calc(var(--header-height) + 10px);
+  scroll-margin-top: calc(var(--header-height) + 16px);
   z-index: 25;
   margin-top: 26px;
   padding: 6px;
@@ -2735,7 +2736,8 @@ p {
   box-shadow: var(--shadow-xs);
 }
 
-.pagination-bar {
+.pagination-bar,
+.section-more-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3241,7 +3243,8 @@ p {
   }
 
   .reminder-controls,
-  .pagination-bar {
+  .pagination-bar,
+  .section-more-bar {
     padding: 12px 16px;
   }
 

@@ -6,7 +6,8 @@ import { formatDate, localToday } from '../dates'
 import { parseCatWeight } from '../catWeight'
 import type { WeightRecord } from '../types'
 
-const props = defineProps<{ catId: string }>()
+const props = defineProps<{ catId: string; previewLimit?: number }>()
+const emit = defineEmits<{ viewAll: [] }>()
 const records = ref<WeightRecord[]>([])
 const error = ref('')
 const open = ref(false)
@@ -14,6 +15,8 @@ const editing = ref('')
 const recordedOn = ref(localToday())
 const valueKg = ref('')
 const saving = ref(false)
+const page = ref(1)
+const fullPageSize = 10
 
 // 按时间升序排列用于趋势图计算
 const chronological = computed(() =>
@@ -27,6 +30,38 @@ const rowsWithDelta = computed(() =>
     return { record, delta }
   }),
 )
+
+const isPreview = computed(
+  () => typeof props.previewLimit === 'number' && props.previewLimit > 0,
+)
+
+const hasHiddenInPreview = computed(
+  () => isPreview.value && rowsWithDelta.value.length > (props.previewLimit ?? 0),
+)
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(rowsWithDelta.value.length / fullPageSize)),
+)
+
+const displayedRows = computed(() => {
+  if (isPreview.value) {
+    return rowsWithDelta.value.slice(0, props.previewLimit)
+  }
+  const safePage = Math.min(page.value, totalPages.value)
+  const start = (safePage - 1) * fullPageSize
+  return rowsWithDelta.value.slice(start, start + fullPageSize)
+})
+
+watch(
+  () => [props.catId, props.previewLimit],
+  () => {
+    page.value = 1
+  },
+)
+
+watch(totalPages, (max) => {
+  if (page.value > max) page.value = max
+})
 
 const chart = computed(() => {
   const list = chronological.value
@@ -251,7 +286,7 @@ async function remove(record: WeightRecord) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in rowsWithDelta" :key="row.record.id">
+          <tr v-for="row in displayedRows" :key="row.record.id">
             <td data-label="称重日期" class="cell-date">{{ formatDate(row.record.recordedOn) }}</td>
             <td data-label="体重" class="cell-mono-strong">{{ row.record.valueKg }} kg</td>
             <td data-label="较上次变化">
@@ -281,6 +316,34 @@ async function remove(record: WeightRecord) {
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="hasHiddenInPreview" class="section-more-bar">
+      <span class="pagination-info tabular">
+        仅展示最近 {{ previewLimit }} 条，共 {{ records.length }} 条体重记录
+      </span>
+      <button class="btn btn-secondary btn-xs" type="button" @click="emit('viewAll')">
+        查看全部体重记录（{{ records.length }} 条） →
+      </button>
+    </div>
+
+    <div v-else-if="!isPreview && totalPages > 1" class="pagination-bar">
+      <span class="pagination-info tabular">
+        第 {{ page }} / {{ totalPages }} 页 · 共 {{ records.length }} 条记录
+      </span>
+      <div class="pagination-actions">
+        <button class="btn btn-secondary btn-xs" type="button" :disabled="page <= 1" @click="page -= 1">
+          上一页
+        </button>
+        <button
+          class="btn btn-secondary btn-xs"
+          type="button"
+          :disabled="page >= totalPages"
+          @click="page += 1"
+        >
+          下一页
+        </button>
+      </div>
     </div>
   </section>
 </template>
