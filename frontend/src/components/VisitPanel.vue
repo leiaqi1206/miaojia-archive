@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import ScheduleFields from './ScheduleFields.vue'
 import { api, errorText } from '../api'
 import { careRevision, touchCare } from '../careRevision'
-import { emptySchedule, formatDate, scheduleSummary, schedulePayload } from '../dates'
+import { emptySchedule, formatDate, schedulePayload, scheduleSummary } from '../dates'
 import type { ScheduleInput, VisitRecord } from '../types'
 
 const props = defineProps<{ catId: string }>()
@@ -66,7 +66,9 @@ async function save() {
   error.value = ''
   const timing = schedulePayload(schedule.value)
   try {
-    const path = editing.value ? `/api/cats/${props.catId}/visits/${editing.value}` : `/api/cats/${props.catId}/visits`
+    const path = editing.value
+      ? `/api/cats/${props.catId}/visits/${editing.value}`
+      : `/api/cats/${props.catId}/visits`
     await api(path, {
       method: editing.value ? 'PATCH' : 'POST',
       body: {
@@ -101,39 +103,150 @@ async function remove(record: VisitRecord) {
 </script>
 
 <template>
-  <section class="record-section" aria-labelledby="visit-title">
-    <div class="record-heading">
-      <div><h2 id="visit-title">就诊记录</h2><p>有复诊日期时才会出现提醒。没有复诊安排的看病记录只保留资料。</p></div>
-      <button class="btn btn-primary btn-sm" type="button" @click="startCreate">记一次就诊</button>
-    </div>
-    <form v-if="open" class="cat-form inline-form" novalidate @submit.prevent="save">
-      <div class="form-grid">
-        <label class="field" for="visit-date"><span>就诊日期</span><input id="visit-date" v-model="visitedOn" type="date" required /></label>
-        <label class="field field-wide" for="visit-symptoms"><span>症状</span><textarea id="visit-symptoms" v-model="symptoms" rows="2" maxlength="1000"></textarea></label>
-        <label class="field field-wide" for="visit-diagnosis"><span>诊断</span><textarea id="visit-diagnosis" v-model="diagnosis" rows="2" maxlength="1000"></textarea></label>
-        <label class="field field-wide" for="visit-medication"><span>用药备注</span><textarea id="visit-medication" v-model="medication" rows="2" maxlength="1000"></textarea></label>
-        <ScheduleFields prefix="visit" label="复诊日期" v-model:next-on="schedule.nextOn" v-model:interval-unit="schedule.intervalUnit" v-model:interval-count="schedule.intervalCount" v-model:lead-days="schedule.leadDays" />
+  <section class="record-card-panel" aria-labelledby="visit-title">
+    <div class="record-panel-head">
+      <div class="record-panel-title-wrap">
+        <div class="record-panel-title-row">
+          <h2 id="visit-title">就诊记录</h2>
+          <span v-if="records.length" class="pill pill-neutral tabular">{{ records.length }} 条</span>
+        </div>
+        <p class="record-panel-desc">填写复诊日期后才会生成提醒；没有复诊安排的看病记录仅保留病历资料。</p>
       </div>
-      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+      <button class="btn btn-primary btn-sm" type="button" @click="startCreate">＋ 记一次就诊</button>
+    </div>
+
+    <form
+      v-if="open"
+      class="inline-drawer"
+      style="margin-top: 18px"
+      novalidate
+      @submit.prevent="save"
+    >
+      <div class="inline-drawer-head">
+        <h3>{{ editing ? '修改就诊记录' : '新增就诊记录' }}</h3>
+        <button class="btn btn-ghost btn-xs" type="button" @click="open = false">关闭</button>
+      </div>
+      <div class="form-grid">
+        <label class="field" for="visit-date">
+          <span>就诊日期 <b>*</b></span>
+          <input id="visit-date" v-model="visitedOn" type="date" required />
+        </label>
+        <label class="field field-wide" for="visit-symptoms">
+          <span>症状表现</span>
+          <textarea
+            id="visit-symptoms"
+            v-model="symptoms"
+            rows="2"
+            maxlength="1000"
+            placeholder="例如：食欲下降、偶发打喷嚏…"
+          ></textarea>
+        </label>
+        <label class="field field-wide" for="visit-diagnosis">
+          <span>医生诊断</span>
+          <textarea
+            id="visit-diagnosis"
+            v-model="diagnosis"
+            rows="2"
+            maxlength="1000"
+            placeholder="例如：轻度上呼吸道感染，生化指标正常…"
+          ></textarea>
+        </label>
+        <label class="field field-wide" for="visit-medication">
+          <span>用药与医嘱备注</span>
+          <textarea
+            id="visit-medication"
+            v-model="medication"
+            rows="2"
+            maxlength="1000"
+            placeholder="例如：多西环素每日一次，连服 7 天…"
+          ></textarea>
+        </label>
+        <ScheduleFields
+          prefix="visit"
+          label="复诊日期"
+          v-model:next-on="schedule.nextOn"
+          v-model:interval-unit="schedule.intervalUnit"
+          v-model:interval-count="schedule.intervalCount"
+          v-model:lead-days="schedule.leadDays"
+        />
+      </div>
+      <p v-if="error" class="field-error" role="alert" style="margin-top: 12px">{{ error }}</p>
       <div class="form-actions">
-        <button class="btn btn-secondary" type="button" @click="open = false">取消</button>
-        <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? '正在保存…' : '保存就诊' }}</button>
+        <button class="btn btn-secondary btn-sm" type="button" @click="open = false">取消</button>
+        <button class="btn btn-primary btn-sm" type="submit" :disabled="saving">
+          {{ saving ? '正在保存…' : '保存就诊' }}
+        </button>
       </div>
     </form>
-    <p v-if="error && !open" class="field-error" role="alert">{{ error }}</p>
-    <p v-if="!records.length" class="record-empty">还没有就诊记录。</p>
-    <article v-for="record in records" :key="record.id" class="record-card">
-      <div class="record-card-top"><strong>{{ formatDate(record.visitedOn) }}</strong></div>
-      <p v-if="record.symptoms">症状：{{ record.symptoms }}</p>
-      <p v-if="record.diagnosis">诊断：{{ record.diagnosis }}</p>
-      <p v-if="record.medication">用药：{{ record.medication }}</p>
-      <p v-if="record.followUpOn">{{ scheduleSummary('复诊', record.followUpOn, record.intervalUnit, record.intervalCount, record.leadDays) }}</p>
-      <p v-else>没有复诊安排，所以不会提醒。</p>
-      <p v-for="(done, index) in record.completions" :key="`${record.id}-${index}`">已于 {{ formatDate(done.completedOn) }} 完成</p>
-      <div class="record-actions">
-        <button class="btn btn-secondary btn-sm" type="button" @click="startEdit(record)">修改</button>
-        <button class="text-button" type="button" @click="remove(record)">删除</button>
-      </div>
-    </article>
+
+    <div v-if="error && !open" style="padding: 16px 24px 0">
+      <p class="notice notice-error" role="alert"><span>{{ error }}</span></p>
+    </div>
+
+    <div v-if="!records.length" class="empty-state-inline">
+      还没有就诊记录。
+    </div>
+
+    <div v-else class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>就诊日期</th>
+            <th>症状与诊断</th>
+            <th>用药备注</th>
+            <th>复诊安排与完成</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="record in records" :key="record.id">
+            <td data-label="就诊日期" class="cell-date">{{ formatDate(record.visitedOn) }}</td>
+
+            <td data-label="症状与诊断">
+              <div v-if="record.symptoms" class="clinical-line">
+                <span class="clinical-tag">症状</span>
+                <span>{{ record.symptoms }}</span>
+              </div>
+              <div v-if="record.diagnosis" class="clinical-line">
+                <span class="clinical-tag">诊断</span>
+                <span>{{ record.diagnosis }}</span>
+              </div>
+              <span v-if="!record.symptoms && !record.diagnosis" class="cell-sub" style="margin-top: 0">—</span>
+            </td>
+
+            <td data-label="用药备注">
+              <div v-if="record.medication" class="cell-notes">{{ record.medication }}</div>
+              <span v-else class="cell-sub" style="margin-top: 0">—</span>
+            </td>
+
+            <td data-label="复诊安排与完成">
+              <div v-if="record.followUpOn">
+                <span class="pill pill-pine">
+                  {{ scheduleSummary('复诊', record.followUpOn, record.intervalUnit, record.intervalCount, record.leadDays) }}
+                </span>
+              </div>
+              <div v-else class="cell-sub" style="margin-top: 0">无复诊安排（不提醒）</div>
+
+              <div v-if="record.completions.length" class="cell-completions">
+                <span
+                  v-for="(done, index) in record.completions"
+                  :key="`${record.id}-${index}`"
+                  class="pill pill-safe"
+                >
+                  已于 {{ formatDate(done.completedOn) }} 完成
+                </span>
+              </div>
+            </td>
+
+            <td>
+              <div class="td-actions">
+                <button class="btn btn-secondary btn-xs" type="button" @click="startEdit(record)">修改</button>
+                <button class="text-button" type="button" @click="remove(record)">删除</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 </template>

@@ -11,6 +11,7 @@ import RegisterForm from './components/RegisterForm.vue'
 import { TOKEN_KEY } from './api'
 import { archiveError, archiveNotice, cats, refreshCats } from './cats'
 import { touchCare } from './careRevision'
+import { refreshFamilies, resetFamilies } from './families'
 import { navigate, selectedId, startNewCat, syncRoute, view } from './router'
 import { currentUser, restoreSession } from './session'
 
@@ -25,7 +26,9 @@ function onStorage(event: StorageEvent) {
 
 onMounted(async () => {
   await restoreSession()
-  if (currentUser.value) await refreshCats()
+  if (currentUser.value) {
+    await Promise.all([refreshFamilies(), refreshCats()])
+  }
   syncRoute()
   window.addEventListener('hashchange', syncRoute)
   window.addEventListener('storage', onStorage)
@@ -37,8 +40,13 @@ onBeforeUnmount(() => {
 })
 
 watch(currentUser, (user, previous) => {
-  if (!user) cats.value = []
-  else if (user.id !== previous?.id) void refreshCats()
+  if (!user) {
+    cats.value = []
+    resetFamilies()
+  } else if (user.id !== previous?.id) {
+    void refreshFamilies()
+    void refreshCats()
+  }
   if (user?.id !== previous?.id) {
     // 换了账号：上一个账号的提示不再显示，页面内容整体重建。
     archiveNotice.value = ''
@@ -56,16 +64,58 @@ watch(view, (next) => {
 
 <template>
   <a class="skip-link" href="#main" @click.prevent="focusMain">跳到主要内容</a>
-  <HomePage v-if="view === 'home'" :key="currentUser?.id ?? 'guest'" />
-  <template v-else>
-    <header class="topbar">
-      <div class="container topbar-inner archive-topbar">
-        <button class="brand brand-button" type="button" @click="navigate('/')"><BrandMark />喵家档案</button>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <button class="brand" type="button" @click="navigate('/')">
+        <BrandMark />
+        <span class="brand-text">
+          <span class="brand-name">喵家档案</span>
+          <span class="brand-sub">Miaojia Archive</span>
+        </span>
+      </button>
+
+      <nav v-if="currentUser" class="nav" aria-label="主导航">
+        <button
+          class="nav-link"
+          :class="{ 'is-active': view === 'home' }"
+          type="button"
+          @click="navigate('/')"
+        >
+          首页概览
+        </button>
+        <button
+          class="nav-link"
+          :class="{ 'is-active': view === 'list' || view === 'detail' || view === 'form' }"
+          type="button"
+          @click="navigate('/cats')"
+        >
+          我的猫咪
+          <span v-if="cats.length" class="nav-badge">{{ cats.length }}</span>
+        </button>
+      </nav>
+      <nav v-else-if="view === 'home'" class="nav" aria-label="页面导航">
+        <a class="nav-link" href="#features">核心功能</a>
+        <a class="nav-link" href="#steps">使用流程</a>
+        <a class="nav-link" href="#start">立即开始</a>
+      </nav>
+
+      <div class="topbar-right">
         <AccountBar />
-        <button v-if="currentUser" class="btn btn-primary btn-sm" type="button" @click="startNewCat">＋ 添加猫咪</button>
+        <button
+          v-if="currentUser && view !== 'form'"
+          class="btn btn-primary btn-sm"
+          type="button"
+          @click="startNewCat"
+        >
+          ＋ 添加猫咪
+        </button>
       </div>
-    </header>
-    <main id="main" :key="currentUser?.id ?? 'guest'" class="container archive-main" tabindex="-1">
+    </div>
+  </header>
+
+  <main id="main" :key="currentUser?.id ?? 'guest'" class="app-main" tabindex="-1">
+    <div class="container">
       <div v-if="archiveError" class="notice notice-error" role="alert">
         <span>{{ archiveError }}</span>
         <button type="button" aria-label="关闭提示" @click="archiveError = ''">×</button>
@@ -74,14 +124,20 @@ watch(view, (next) => {
         <span>{{ archiveNotice }}</span>
         <button type="button" aria-label="关闭提示" @click="archiveNotice = ''">×</button>
       </div>
-      <RegisterForm v-if="view === 'register'" />
+
+      <HomePage v-if="view === 'home'" />
+      <RegisterForm v-else-if="view === 'register'" />
       <LoginForm v-else-if="view === 'login'" />
       <CatList v-else-if="view === 'list'" />
       <CatForm v-else-if="view === 'form'" />
       <CatDetail v-else :cat-id="selectedId" />
-    </main>
-  </template>
+    </div>
+  </main>
+
   <footer class="footer">
-    <div class="container footer-inner"><span>喵家档案 · 为家里的每一只猫</span></div>
+    <div class="container footer-inner">
+      <span>喵家档案 · 认真记录家里的每一只猫</span>
+      <span>个人账号独立保存 · 多家庭管理 · 体重 · 疫苗 · 驱虫 · 就诊 · 饮食</span>
+    </div>
   </footer>
 </template>

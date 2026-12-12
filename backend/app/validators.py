@@ -37,6 +37,14 @@ def parse_username(value: object) -> str:
     return name
 
 
+def parse_nickname(value: object) -> str:
+    return clean_text(value, "昵称", 24, required=False)
+
+
+def parse_family_name(value: object) -> str:
+    return clean_text(value, "家庭名称", 30, required=True)
+
+
 def parse_password(value: object) -> str:
     if not isinstance(value, str) or value.strip() == "":
         raise InputError("请填写密码。")

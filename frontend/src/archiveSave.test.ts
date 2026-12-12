@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { decideArchiveSave, matchingNameIds } from './archiveSave.ts'
+import { decideArchiveSave, matchingFamilyNameIds, matchingNameIds } from './archiveSave.ts'
 
 describe('decideArchiveSave', () => {
   it('ignores a second save while the first is still running', () => {
@@ -41,5 +41,23 @@ describe('matchingNameIds', () => {
 
   it('does not treat a blank name as a match', () => {
     assert.deepEqual(matchingNameIds('   ', [{ id: 'a', name: '' }]), [])
+  })
+})
+
+describe('matchingFamilyNameIds', () => {
+  const cats = [
+    { id: 'a', name: '雪球', familyId: 'fam-1' },
+    { id: 'b', name: '雪球', familyId: 'fam-2' },
+    { id: 'c', name: '年糕', familyId: 'fam-1' },
+  ]
+
+  it('matches duplicates only within the same family', () => {
+    assert.deepEqual(matchingFamilyNameIds('雪球', 'fam-1', cats), ['a'])
+    assert.deepEqual(matchingFamilyNameIds('雪球', 'fam-2', cats), ['b'])
+    assert.deepEqual(matchingFamilyNameIds('雪球', 'fam-3', cats), [])
+  })
+
+  it('excludes the cat currently being edited', () => {
+    assert.deepEqual(matchingFamilyNameIds('雪球', 'fam-1', cats, 'a'), [])
   })
 })

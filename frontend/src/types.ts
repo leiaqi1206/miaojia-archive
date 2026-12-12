@@ -1,5 +1,15 @@
+export type Family = {
+  id: string
+  name: string
+  catCount: number
+  createdAt: string
+  updatedAt: string
+}
+
 export type Cat = {
   id: string
+  familyId?: string
+  familyName?: string
   name: string
   photo: string
   breed: string
@@ -12,7 +22,7 @@ export type Cat = {
   updatedAt: string
 }
 
-export type User = { id: string; username: string }
+export type User = { id: string; username: string; nickname?: string }
 
 export type Completion = { completedOn: string }
 
@@ -71,6 +81,8 @@ export type Reminder = {
   catId: string
   catName: string
   catBirthday: string
+  familyId?: string
+  familyName?: string
   sourceKind: 'vaccine' | 'deworm' | 'visit'
   sourceId: string
   title: string

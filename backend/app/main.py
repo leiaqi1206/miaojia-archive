@@ -14,9 +14,11 @@ from .repository import (
     claim_cat,
     complete_item,
     create_cat,
+    create_family,
     delete_cat,
     delete_deworming,
     delete_diet,
+    delete_family,
     delete_vaccine,
     delete_visit,
     delete_weight,
@@ -24,6 +26,7 @@ from .repository import (
     list_cats,
     list_dewormings,
     list_diets,
+    list_families,
     list_reminders,
     list_vaccines,
     list_visits,
@@ -37,6 +40,8 @@ from .repository import (
     save_visit,
     save_weight,
     update_cat,
+    update_family,
+    update_user_profile,
     user_from_token,
 )
 from .validators import InputError, parse_date_text
@@ -48,7 +53,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="喵家档案 API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="喵家档案 API", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -61,7 +66,12 @@ app.add_middleware(
 
 @app.exception_handler(RequestValidationError)
 async def validation_handler(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith("/api/auth") or request.url.path.startswith("/api/cats") or request.url.path.startswith("/api/reminders"):
+    if (
+        request.url.path.startswith("/api/auth")
+        or request.url.path.startswith("/api/cats")
+        or request.url.path.startswith("/api/families")
+        or request.url.path.startswith("/api/reminders")
+    ):
         return JSONResponse(status_code=400, content={"detail": "提交的资料格式不正确。"})
     return await request_validation_exception_handler(request, exc)
 
@@ -122,12 +132,37 @@ def logout(user: Annotated[dict[str, str], Depends(require_user)]) -> None:
 
 @app.get("/api/auth/me")
 def me(user: Annotated[dict[str, str], Depends(require_user)]) -> dict[str, str]:
-    return {"id": user["id"], "username": user["username"]}
+    return {"id": user["id"], "username": user["username"], "nickname": user.get("nickname", "")}
+
+
+@app.patch("/api/auth/me")
+def patch_me(user: Annotated[dict[str, str], Depends(require_user)], body: dict = Body(...)) -> dict[str, str]:
+    return call(lambda: update_user_profile(user["id"], body))
+
+
+@app.get("/api/families")
+def families(user: Annotated[dict[str, str], Depends(require_user)]) -> list[dict]:
+    return list_families(user["id"])
+
+
+@app.post("/api/families")
+def add_family(user: Annotated[dict[str, str], Depends(require_user)], body: dict = Body(...)) -> dict:
+    return call(lambda: create_family(user["id"], body))
+
+
+@app.patch("/api/families/{family_id}")
+def patch_family(family_id: str, user: Annotated[dict[str, str], Depends(require_user)], body: dict = Body(...)) -> dict:
+    return call(lambda: update_family(user["id"], family_id, body))
+
+
+@app.delete("/api/families/{family_id}", status_code=204)
+def remove_family(family_id: str, user: Annotated[dict[str, str], Depends(require_user)]) -> None:
+    call(lambda: delete_family(user["id"], family_id))
 
 
 @app.get("/api/cats")
-def cats(user: Annotated[dict[str, str], Depends(require_user)]) -> list[dict]:
-    return list_cats(user["id"])
+def cats(user: Annotated[dict[str, str], Depends(require_user)], familyId: str | None = None) -> list[dict]:
+    return call(lambda: list_cats(user["id"], familyId))
 
 
 @app.post("/api/cats")
@@ -271,5 +306,10 @@ def remove_diet(cat_id: str, record_id: str, user: Annotated[dict[str, str], Dep
 
 
 @app.get("/api/reminders")
-def reminders(user: Annotated[dict[str, str], Depends(require_user)], today: str | None = None, catId: str | None = None) -> list[dict]:
-    return call(lambda: list_reminders(user["id"], today_from(today), catId))
+def reminders(
+    user: Annotated[dict[str, str], Depends(require_user)],
+    today: str | None = None,
+    catId: str | None = None,
+    familyId: str | None = None,
+) -> list[dict]:
+    return call(lambda: list_reminders(user["id"], today_from(today), catId, familyId))

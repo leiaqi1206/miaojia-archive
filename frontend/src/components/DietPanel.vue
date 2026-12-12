@@ -59,7 +59,9 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const path = editing.value ? `/api/cats/${props.catId}/diets/${editing.value}` : `/api/cats/${props.catId}/diets`
+    const path = editing.value
+      ? `/api/cats/${props.catId}/diets/${editing.value}`
+      : `/api/cats/${props.catId}/diets`
     await api(path, {
       method: editing.value ? 'PATCH' : 'POST',
       body: { recordedOn: recordedOn.value, food: food.value, amount: amount.value, unit: unit.value, notes: notes.value },
@@ -85,37 +87,125 @@ async function remove(record: DietRecord) {
 </script>
 
 <template>
-  <section class="record-section" aria-labelledby="diet-title">
-    <div class="record-heading">
-      <div><h2 id="diet-title">饮食记录</h2><p>记下食物、数量和单位。饮食不会产生到期提醒。</p></div>
-      <button class="btn btn-primary btn-sm" type="button" @click="startCreate">记一笔饮食</button>
-    </div>
-    <form v-if="open" class="cat-form inline-form" novalidate @submit.prevent="save">
-      <div class="form-grid">
-        <label class="field" for="diet-date"><span>日期</span><input id="diet-date" v-model="recordedOn" type="date" :max="localToday()" required /></label>
-        <label class="field" for="diet-food"><span>食物</span><input id="diet-food" v-model="food" type="text" maxlength="80" required /></label>
-        <label class="field" for="diet-amount"><span>数量</span><input id="diet-amount" v-model="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required /></label>
-        <label class="field" for="diet-unit"><span>单位</span>
-          <select id="diet-unit" v-model="unit"><option value="g">g</option><option value="ml">ml</option><option value="份">份</option></select>
-        </label>
-        <label class="field field-wide" for="diet-notes"><span>备注</span><textarea id="diet-notes" v-model="notes" rows="2" maxlength="1000"></textarea></label>
+  <section class="record-card-panel" aria-labelledby="diet-title">
+    <div class="record-panel-head">
+      <div class="record-panel-title-wrap">
+        <div class="record-panel-title-row">
+          <h2 id="diet-title">饮食记录</h2>
+          <span v-if="records.length" class="pill pill-neutral tabular">{{ records.length }} 条</span>
+        </div>
+        <p class="record-panel-desc">记录食物、数量与单位（g / ml / 份）。饮食记录不会产生到期提醒。</p>
       </div>
-      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+      <button class="btn btn-primary btn-sm" type="button" @click="startCreate">＋ 记一笔饮食</button>
+    </div>
+
+    <form
+      v-if="open"
+      class="inline-drawer"
+      style="margin-top: 18px"
+      novalidate
+      @submit.prevent="save"
+    >
+      <div class="inline-drawer-head">
+        <h3>{{ editing ? '修改饮食记录' : '新增饮食记录' }}</h3>
+        <button class="btn btn-ghost btn-xs" type="button" @click="open = false">关闭</button>
+      </div>
+      <div class="form-grid">
+        <label class="field" for="diet-date">
+          <span>日期 <b>*</b></span>
+          <input id="diet-date" v-model="recordedOn" type="date" :max="localToday()" required />
+        </label>
+        <label class="field" for="diet-food">
+          <span>食物名称 <b>*</b></span>
+          <input
+            id="diet-food"
+            v-model="food"
+            type="text"
+            maxlength="80"
+            placeholder="例如：主食鸡肉罐头、冻干鸡胸"
+            required
+          />
+        </label>
+        <label class="field" for="diet-amount">
+          <span>数量 <b>*</b></span>
+          <input
+            id="diet-amount"
+            v-model="amount"
+            type="number"
+            min="0.01"
+            step="0.01"
+            inputmode="decimal"
+            placeholder="例如：85"
+            required
+          />
+        </label>
+        <label class="field" for="diet-unit">
+          <span>单位 <b>*</b></span>
+          <select id="diet-unit" v-model="unit">
+            <option value="g">g</option>
+            <option value="ml">ml</option>
+            <option value="份">份</option>
+          </select>
+        </label>
+        <label class="field field-wide" for="diet-notes">
+          <span>备注</span>
+          <textarea
+            id="diet-notes"
+            v-model="notes"
+            rows="2"
+            maxlength="1000"
+            placeholder="例如：适口性很好、加了温水拌匀…"
+          ></textarea>
+        </label>
+      </div>
+      <p v-if="error" class="field-error" role="alert" style="margin-top: 12px">{{ error }}</p>
       <div class="form-actions">
-        <button class="btn btn-secondary" type="button" @click="open = false">取消</button>
-        <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? '正在保存…' : '保存饮食' }}</button>
+        <button class="btn btn-secondary btn-sm" type="button" @click="open = false">取消</button>
+        <button class="btn btn-primary btn-sm" type="submit" :disabled="saving">
+          {{ saving ? '正在保存…' : '保存饮食' }}
+        </button>
       </div>
     </form>
-    <p v-if="error && !open" class="field-error" role="alert">{{ error }}</p>
-    <p v-if="!records.length" class="record-empty">还没有饮食记录。</p>
-    <article v-for="record in records" :key="record.id" class="record-card">
-      <div class="record-card-top"><strong>{{ record.food }}</strong><span>{{ formatDate(record.recordedOn) }}</span></div>
-      <p>{{ record.amount }} {{ record.unit }}</p>
-      <p v-if="record.notes">{{ record.notes }}</p>
-      <div class="record-actions">
-        <button class="btn btn-secondary btn-sm" type="button" @click="startEdit(record)">修改</button>
-        <button class="text-button" type="button" @click="remove(record)">删除</button>
-      </div>
-    </article>
+
+    <div v-if="error && !open" style="padding: 16px 24px 0">
+      <p class="notice notice-error" role="alert"><span>{{ error }}</span></p>
+    </div>
+
+    <div v-if="!records.length" class="empty-state-inline">
+      还没有饮食记录。
+    </div>
+
+    <div v-else class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>日期</th>
+            <th>食物</th>
+            <th>分量</th>
+            <th>备注</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="record in records" :key="record.id">
+            <td data-label="日期" class="cell-date">{{ formatDate(record.recordedOn) }}</td>
+            <td data-label="食物" class="cell-primary">{{ record.food }}</td>
+            <td data-label="分量">
+              <span class="pill pill-pine tabular">{{ record.amount }} {{ record.unit }}</span>
+            </td>
+            <td data-label="备注">
+              <div v-if="record.notes" class="cell-notes">{{ record.notes }}</div>
+              <span v-else class="cell-sub" style="margin-top: 0">—</span>
+            </td>
+            <td>
+              <div class="td-actions">
+                <button class="btn btn-secondary btn-xs" type="button" @click="startEdit(record)">修改</button>
+                <button class="text-button" type="button" @click="remove(record)">删除</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 </template>

@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import ScheduleFields from './ScheduleFields.vue'
 import { api, errorText } from '../api'
 import { careRevision, touchCare } from '../careRevision'
-import { emptySchedule, formatDate, scheduleSummary, schedulePayload } from '../dates'
+import { emptySchedule, formatDate, schedulePayload, scheduleSummary } from '../dates'
 import type { DatedCare, ScheduleInput } from '../types'
 
 const props = defineProps<{ catId: string; kind: 'vaccine' | 'deworm' }>()
@@ -18,8 +18,22 @@ const schedule = ref<ScheduleInput>(emptySchedule())
 const saving = ref(false)
 
 const copy = {
-  vaccine: { title: '疫苗记录', item: '接种项目', date: '接种日期', action: '记一笔疫苗', path: 'vaccines' },
-  deworm: { title: '驱虫记录', item: '项目或用药', date: '驱虫日期', action: '记一笔驱虫', path: 'dewormings' },
+  vaccine: {
+    title: '疫苗记录',
+    item: '接种项目',
+    date: '接种日期',
+    action: '＋ 记一笔疫苗',
+    path: 'vaccines',
+    placeholder: '例如：猫三联第一针、狂犬疫苗',
+  },
+  deworm: {
+    title: '驱虫记录',
+    item: '项目或用药',
+    date: '驱虫日期',
+    action: '＋ 记一笔驱虫',
+    path: 'dewormings',
+    placeholder: '例如：大宠爱体外、海乐妙体内',
+  },
 } as const
 
 async function load() {
@@ -95,36 +109,135 @@ async function remove(record: DatedCare) {
 </script>
 
 <template>
-  <section class="record-section" :aria-labelledby="`${kind}-title`">
-    <div class="record-heading">
-      <div><h2 :id="`${kind}-title`">{{ copy[kind].title }}</h2><p>保存后可以在这只猫下面修改或删除。</p></div>
-      <button class="btn btn-primary btn-sm" type="button" @click="startCreate">{{ copy[kind].action }}</button>
-    </div>
-    <form v-if="open" class="cat-form inline-form" novalidate @submit.prevent="save">
-      <div class="form-grid">
-        <label class="field" :for="`${kind}-item`"><span>{{ copy[kind].item }}</span><input :id="`${kind}-item`" v-model="item" type="text" maxlength="80" required /></label>
-        <label class="field" :for="`${kind}-date`"><span>{{ copy[kind].date }}</span><input :id="`${kind}-date`" v-model="givenOn" type="date" required /></label>
-        <ScheduleFields :prefix="kind" v-model:next-on="schedule.nextOn" v-model:interval-unit="schedule.intervalUnit" v-model:interval-count="schedule.intervalCount" v-model:lead-days="schedule.leadDays" />
-        <label class="field field-wide" :for="`${kind}-notes`"><span>备注</span><textarea :id="`${kind}-notes`" v-model="notes" rows="3" maxlength="1000"></textarea></label>
+  <section class="record-card-panel" :aria-labelledby="`${kind}-title`">
+    <div class="record-panel-head">
+      <div class="record-panel-title-wrap">
+        <div class="record-panel-title-row">
+          <h2 :id="`${kind}-title`">{{ copy[kind].title }}</h2>
+          <span v-if="records.length" class="pill pill-neutral tabular">{{ records.length }} 条</span>
+        </div>
+        <p class="record-panel-desc">保存后可在当前表格中随时修改或删除；填写下一次日期后会自动进入提醒列表。</p>
       </div>
-      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+      <button class="btn btn-primary btn-sm" type="button" @click="startCreate">
+        {{ copy[kind].action }}
+      </button>
+    </div>
+
+    <form
+      v-if="open"
+      class="inline-drawer"
+      style="margin-top: 18px"
+      novalidate
+      @submit.prevent="save"
+    >
+      <div class="inline-drawer-head">
+        <h3>{{ editing ? `修改${copy[kind].title}` : `新增${copy[kind].title}` }}</h3>
+        <button class="btn btn-ghost btn-xs" type="button" @click="open = false">关闭</button>
+      </div>
+      <div class="form-grid">
+        <label class="field" :for="`${kind}-item`">
+          <span>{{ copy[kind].item }} <b>*</b></span>
+          <input
+            :id="`${kind}-item`"
+            v-model="item"
+            type="text"
+            maxlength="80"
+            :placeholder="copy[kind].placeholder"
+            required
+          />
+        </label>
+        <label class="field" :for="`${kind}-date`">
+          <span>{{ copy[kind].date }} <b>*</b></span>
+          <input :id="`${kind}-date`" v-model="givenOn" type="date" required />
+        </label>
+        <ScheduleFields
+          :prefix="kind"
+          v-model:next-on="schedule.nextOn"
+          v-model:interval-unit="schedule.intervalUnit"
+          v-model:interval-count="schedule.intervalCount"
+          v-model:lead-days="schedule.leadDays"
+        />
+        <label class="field field-wide" :for="`${kind}-notes`">
+          <span>备注</span>
+          <textarea
+            :id="`${kind}-notes`"
+            v-model="notes"
+            rows="3"
+            maxlength="1000"
+            placeholder="例如：医院名称、疫苗批号、接种后精神状态…"
+          ></textarea>
+        </label>
+      </div>
+      <p v-if="error" class="field-error" role="alert" style="margin-top: 12px">{{ error }}</p>
       <div class="form-actions">
-        <button class="btn btn-secondary" type="button" @click="open = false">取消</button>
-        <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? '正在保存…' : '保存' }}</button>
+        <button class="btn btn-secondary btn-sm" type="button" @click="open = false">取消</button>
+        <button class="btn btn-primary btn-sm" type="submit" :disabled="saving">
+          {{ saving ? '正在保存…' : '保存' }}
+        </button>
       </div>
     </form>
-    <p v-if="error && !open" class="field-error" role="alert">{{ error }}</p>
-    <p v-if="!records.length" class="record-empty">还没有{{ copy[kind].title }}。</p>
-    <article v-for="record in records" :key="record.id" class="record-card">
-      <div class="record-card-top"><strong>{{ record.item }}</strong><span>{{ formatDate(record.givenOn) }}</span></div>
-      <p v-if="record.nextOn">{{ scheduleSummary('下一次', record.nextOn, record.intervalUnit, record.intervalCount, record.leadDays) }}</p>
-      <p v-else>没有下一次安排，所以不会提醒。</p>
-      <p v-if="record.notes">{{ record.notes }}</p>
-      <p v-for="(done, index) in record.completions" :key="`${record.id}-${index}`">已于 {{ formatDate(done.completedOn) }} 完成</p>
-      <div class="record-actions">
-        <button class="btn btn-secondary btn-sm" type="button" @click="startEdit(record)">修改</button>
-        <button class="text-button" type="button" @click="remove(record)">删除</button>
-      </div>
-    </article>
+
+    <div v-if="error && !open" style="padding: 16px 24px 0">
+      <p class="notice notice-error" role="alert"><span>{{ error }}</span></p>
+    </div>
+
+    <div v-if="!records.length" class="empty-state-inline">
+      还没有{{ copy[kind].title }}。
+    </div>
+
+    <div v-else class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{{ copy[kind].item }}</th>
+            <th>{{ copy[kind].date }}</th>
+            <th>下一次与提醒规则</th>
+            <th>备注与完成记录</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="record in records" :key="record.id">
+            <td :data-label="copy[kind].item">
+              <div class="cell-primary">{{ record.item }}</div>
+            </td>
+
+            <td :data-label="copy[kind].date" class="cell-date">
+              {{ formatDate(record.givenOn) }}
+            </td>
+
+            <td data-label="下一次与提醒规则">
+              <template v-if="record.nextOn">
+                <span class="pill pill-pine">
+                  {{ scheduleSummary('下一次', record.nextOn, record.intervalUnit, record.intervalCount, record.leadDays) }}
+                </span>
+              </template>
+              <span v-else class="cell-sub" style="margin-top: 0">无下一次安排（不提醒）</span>
+            </td>
+
+            <td data-label="备注与完成记录">
+              <div v-if="record.notes" class="cell-notes">{{ record.notes }}</div>
+              <div v-if="record.completions.length" class="cell-completions">
+                <span
+                  v-for="(done, index) in record.completions"
+                  :key="`${record.id}-${index}`"
+                  class="pill pill-safe"
+                >
+                  已于 {{ formatDate(done.completedOn) }} 完成
+                </span>
+              </div>
+              <span v-if="!record.notes && !record.completions.length" class="cell-sub" style="margin-top: 0">—</span>
+            </td>
+
+            <td>
+              <div class="td-actions">
+                <button class="btn btn-secondary btn-xs" type="button" @click="startEdit(record)">修改</button>
+                <button class="text-button" type="button" @click="remove(record)">删除</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 </template>

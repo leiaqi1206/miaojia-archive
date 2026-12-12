@@ -5,6 +5,12 @@ import type { User } from './types'
 export const currentUser = ref<User | null>(null)
 export const authReady = ref(false)
 
+export function userDisplayName(user: User | null | undefined): string {
+  if (!user) return ''
+  const nick = (user.nickname ?? '').trim()
+  return nick || user.username
+}
+
 export function saveSession(token: string, user: User) {
   writeToken(token)
   currentUser.value = user

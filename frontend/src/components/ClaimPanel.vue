@@ -62,24 +62,35 @@ function dropLocal(id: string) {
 </script>
 
 <template>
-  <section v-if="visible" class="claim-panel" aria-labelledby="claim-title">
-    <h2 id="claim-title">认领这台浏览器里的档案</h2>
-    <p>这些档案还没有归到账号。勾选并确认后才会认领；不选、或点「暂时不认领」，都不会删除，也不会自动分给别人。</p>
+  <section v-if="visible" class="claim-banner" aria-labelledby="claim-title">
+    <div class="claim-banner-head">
+      <div>
+        <span class="pill pill-amber">本机待归属档案 · {{ localCats.length }} 份</span>
+        <h2 id="claim-title" style="margin-top: 8px">认领这台浏览器里的档案</h2>
+      </div>
+    </div>
+    <p>这些档案还没有归到账号。勾选并确认后才会认领；不选或点「暂时不认领」，都不会删除，也不会自动分给别人。</p>
+
     <ul class="claim-list">
       <li v-for="cat in localCats" :key="cat.id">
         <label>
           <input v-model="selected" type="checkbox" :value="cat.id" />
           <span>{{ cat.name }}</span>
-          <small v-if="cat.birthday">生日 {{ cat.birthday }}</small>
+          <small v-if="cat.breed">· {{ cat.breed }}</small>
+          <small v-if="cat.birthday">· 生日 {{ cat.birthday }}</small>
         </label>
         <button class="text-button" type="button" @click="dropLocal(cat.id)">从这台浏览器移除</button>
       </li>
     </ul>
+
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="field-note" role="status">{{ notice }}</p>
+
     <div class="form-actions">
-      <button class="btn btn-secondary" type="button" @click="hidden = true">暂时不认领</button>
-      <button class="btn btn-primary" type="button" :disabled="saving" @click="claim">{{ saving ? '正在认领…' : '认领选中的档案' }}</button>
+      <button class="btn btn-secondary btn-sm" type="button" @click="hidden = true">暂时不认领</button>
+      <button class="btn btn-primary btn-sm" type="button" :disabled="saving" @click="claim">
+        {{ saving ? '正在认领…' : '认领选中的档案' }}
+      </button>
     </div>
   </section>
 </template>

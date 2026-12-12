@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL,
   username_key TEXT NOT NULL UNIQUE,
+  nickname TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
   password_salt TEXT NOT NULL,
   created_at TEXT NOT NULL
@@ -20,9 +21,18 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS families (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS cats (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,
+  family_id TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   photo TEXT NOT NULL DEFAULT '',
   breed TEXT NOT NULL DEFAULT '',
@@ -118,6 +128,7 @@ CREATE TABLE IF NOT EXISTS completions (
   created_at TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_families_owner ON families(owner_id);
 CREATE INDEX IF NOT EXISTS idx_cats_owner ON cats(owner_id);
 CREATE INDEX IF NOT EXISTS idx_weights_owner_cat ON weight_records(owner_id, cat_id);
 CREATE INDEX IF NOT EXISTS idx_vaccines_owner_cat ON vaccines(owner_id, cat_id);
@@ -138,10 +149,20 @@ def db_path() -> Path:
     return path
 
 
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return any(row[1] == column for row in rows)
+
+
 def init_db() -> None:
     conn = sqlite3.connect(db_path())
     try:
         conn.executescript(SCHEMA)
+        if not _has_column(conn, "users", "nickname"):
+            conn.execute("ALTER TABLE users ADD COLUMN nickname TEXT NOT NULL DEFAULT ''")
+        if not _has_column(conn, "cats", "family_id"):
+            conn.execute("ALTER TABLE cats ADD COLUMN family_id TEXT NOT NULL DEFAULT ''")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cats_owner_family ON cats(owner_id, family_id)")
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_completions_once_per_day ON completions(owner_id, source_kind, source_id, completed_on)"
         )

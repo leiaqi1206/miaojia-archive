@@ -13,6 +13,8 @@ from .validators import (
     clean_text,
     parse_cat_id,
     parse_date_text,
+    parse_family_name,
+    parse_nickname,
     parse_password,
     parse_positive_amount,
     parse_schedule,
@@ -20,6 +22,8 @@ from .validators import (
     parse_weight,
     weight_json,
 )
+
+DEFAULT_FAMILY_NAME = "默认家庭"
 
 
 def now_iso() -> str:
@@ -30,9 +34,141 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
-def cat_dict(row: sqlite3.Row) -> dict[str, object]:
+def _ensure_default_family(conn: sqlite3.Connection, owner_id: str) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT * FROM families WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1",
+        (owner_id,),
+    ).fetchone()
+    if row is None:
+        family_id = new_id()
+        ts = now_iso()
+        conn.execute(
+            "INSERT INTO families (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (family_id, owner_id, DEFAULT_FAMILY_NAME, ts, ts),
+        )
+        row = conn.execute("SELECT * FROM families WHERE id = ?", (family_id,)).fetchone()
+    # 将旧数据中尚未分配家庭的猫咪归入默认家庭
+    conn.execute(
+        "UPDATE cats SET family_id = ? WHERE owner_id = ? AND (family_id IS NULL OR family_id = '')",
+        (row["id"], owner_id),
+    )
+    return row
+
+
+def _resolve_family(conn: sqlite3.Connection, owner_id: str, family_id: object | None) -> sqlite3.Row:
+    default_family = _ensure_default_family(conn, owner_id)
+    if family_id is None or family_id == "":
+        return default_family
+    fid = parse_cat_id(family_id)
+    row = conn.execute("SELECT * FROM families WHERE id = ? AND owner_id = ?", (fid, owner_id)).fetchone()
+    if row is None:
+        raise InputError("找不到所选的家庭。", 404)
+    return row
+
+
+def family_dict(row: sqlite3.Row, cat_count: int = 0) -> dict[str, object]:
     return {
         "id": row["id"],
+        "name": row["name"],
+        "catCount": cat_count,
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def list_families(owner_id: str) -> list[dict[str, object]]:
+    with connection() as conn:
+        _ensure_default_family(conn, owner_id)
+        rows = conn.execute(
+            """
+            SELECT families.*, COUNT(cats.id) AS cat_count
+            FROM families
+            LEFT JOIN cats ON cats.family_id = families.id AND cats.owner_id = families.owner_id
+            WHERE families.owner_id = ?
+            GROUP BY families.id
+            ORDER BY families.created_at ASC
+            """,
+            (owner_id,),
+        ).fetchall()
+    return [family_dict(row, int(row["cat_count"])) for row in rows]
+
+
+def create_family(owner_id: str, body: dict[str, object]) -> dict[str, object]:
+    name = parse_family_name(body.get("name"))
+    timestamp = now_iso()
+    family_id = new_id()
+    with connection() as conn:
+        _ensure_default_family(conn, owner_id)
+        existing = conn.execute(
+            "SELECT id FROM families WHERE owner_id = ? AND LOWER(name) = ?",
+            (owner_id, name.casefold()),
+        ).fetchone()
+        if existing is not None:
+            raise InputError("已经有同名的家庭了，请换一个名称。", 409)
+        conn.execute(
+            "INSERT INTO families (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (family_id, owner_id, name, timestamp, timestamp),
+        )
+        row = conn.execute("SELECT * FROM families WHERE id = ?", (family_id,)).fetchone()
+    return family_dict(row, 0)
+
+
+def update_family(owner_id: str, family_id: str, body: dict[str, object]) -> dict[str, object]:
+    parse_cat_id(family_id)
+    name = parse_family_name(body.get("name"))
+    with connection() as conn:
+        current = conn.execute(
+            "SELECT * FROM families WHERE id = ? AND owner_id = ?",
+            (family_id, owner_id),
+        ).fetchone()
+        if current is None:
+            raise InputError("找不到这个家庭。", 404)
+        duplicate = conn.execute(
+            "SELECT id FROM families WHERE owner_id = ? AND LOWER(name) = ? AND id != ?",
+            (owner_id, name.casefold(), family_id),
+        ).fetchone()
+        if duplicate is not None:
+            raise InputError("已经有同名的家庭了，请换一个名称。", 409)
+        conn.execute(
+            "UPDATE families SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
+            (name, now_iso(), family_id, owner_id),
+        )
+        row = conn.execute("SELECT * FROM families WHERE id = ?", (family_id,)).fetchone()
+        count_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM cats WHERE owner_id = ? AND family_id = ?",
+            (owner_id, family_id),
+        ).fetchone()
+    return family_dict(row, int(count_row["cnt"]))
+
+
+def delete_family(owner_id: str, family_id: str) -> None:
+    parse_cat_id(family_id)
+    with connection() as conn:
+        _ensure_default_family(conn, owner_id)
+        current = conn.execute(
+            "SELECT * FROM families WHERE id = ? AND owner_id = ?",
+            (family_id, owner_id),
+        ).fetchone()
+        if current is None:
+            raise InputError("找不到这个家庭。", 404)
+        total = conn.execute("SELECT COUNT(*) AS cnt FROM families WHERE owner_id = ?", (owner_id,)).fetchone()["cnt"]
+        if total <= 1:
+            raise InputError("至少需要保留一个家庭，不能删除最后一个家庭。")
+        cat_count = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM cats WHERE owner_id = ? AND family_id = ?",
+            (owner_id, family_id),
+        ).fetchone()["cnt"]
+        if cat_count > 0:
+            raise InputError("这个家庭里还有猫咪档案，请先编辑它们移到其他家庭或删除后再删除家庭。")
+        conn.execute("DELETE FROM families WHERE id = ? AND owner_id = ?", (family_id, owner_id))
+
+
+def cat_dict(row: sqlite3.Row) -> dict[str, object]:
+    family_name = row["family_name"] if "family_name" in row.keys() and row["family_name"] else DEFAULT_FAMILY_NAME
+    return {
+        "id": row["id"],
+        "familyId": row["family_id"] or "",
+        "familyName": family_name,
         "name": row["name"],
         "photo": row["photo"],
         "breed": row["breed"],
@@ -48,6 +184,7 @@ def cat_dict(row: sqlite3.Row) -> dict[str, object]:
 
 def register_user(body: dict[str, object]) -> dict[str, object]:
     username = parse_username(body.get("username"))
+    nickname = parse_nickname(body.get("nickname", ""))
     password = parse_password(body.get("password"))
     digest, salt = hash_password(password)
     user_id = new_id()
@@ -55,13 +192,14 @@ def register_user(body: dict[str, object]) -> dict[str, object]:
     try:
         with connection() as conn:
             conn.execute(
-                "INSERT INTO users (id, username, username_key, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (user_id, username, username.casefold(), digest, salt, created),
+                "INSERT INTO users (id, username, username_key, nickname, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (user_id, username, username.casefold(), nickname, digest, salt, created),
             )
+            _ensure_default_family(conn, user_id)
     except sqlite3.IntegrityError as error:
         raise InputError("这个用户名已经注册过了。", 409) from error
     token = _open_session(user_id)
-    return {"token": token, "user": {"id": user_id, "username": username}}
+    return {"token": token, "user": {"id": user_id, "username": username, "nickname": nickname}}
 
 
 def login_user(body: dict[str, object]) -> dict[str, object]:
@@ -72,13 +210,24 @@ def login_user(body: dict[str, object]) -> dict[str, object]:
         found = None if row is None else {
             "id": row["id"],
             "username": row["username"],
+            "nickname": row["nickname"] or "",
             "password_hash": row["password_hash"],
             "password_salt": row["password_salt"],
         }
     if found is None or not verify_password(password, found["password_hash"], found["password_salt"]):
         raise InputError("用户名或密码不正确。", 401)
     token = _open_session(found["id"])
-    return {"token": token, "user": {"id": found["id"], "username": found["username"]}}
+    return {"token": token, "user": {"id": found["id"], "username": found["username"], "nickname": found["nickname"]}}
+
+
+def update_user_profile(user_id: str, body: dict[str, object]) -> dict[str, str]:
+    nickname = parse_nickname(body.get("nickname", ""))
+    with connection() as conn:
+        conn.execute("UPDATE users SET nickname = ? WHERE id = ?", (nickname, user_id))
+        row = conn.execute("SELECT id, username, nickname FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        raise InputError("找不到账号。", 404)
+    return {"id": row["id"], "username": row["username"], "nickname": row["nickname"] or ""}
 
 
 def logout_user(token: str) -> None:
@@ -90,13 +239,17 @@ def user_from_token(token: str) -> dict[str, str]:
     with connection() as conn:
         row = conn.execute(
             """
-            SELECT users.id, users.username FROM sessions
+            SELECT users.id, users.username, users.nickname FROM sessions
             JOIN users ON users.id = sessions.user_id
             WHERE sessions.token_hash = ? AND sessions.created_at >= ?
             """,
             (hash_token(token), _session_cutoff()),
         ).fetchone()
-        found = None if row is None else {"id": row["id"], "username": row["username"]}
+        found = None if row is None else {
+            "id": row["id"],
+            "username": row["username"],
+            "nickname": row["nickname"] or "",
+        }
     if found is None:
         raise InputError("请先登录。", 401)
     return found
@@ -121,7 +274,16 @@ def _open_session(user_id: str) -> str:
 
 
 def _owned_cat(conn: sqlite3.Connection, owner_id: str, cat_id: str) -> sqlite3.Row:
-    row = conn.execute("SELECT * FROM cats WHERE id = ? AND owner_id = ?", (cat_id, owner_id)).fetchone()
+    _ensure_default_family(conn, owner_id)
+    row = conn.execute(
+        """
+        SELECT cats.*, families.name AS family_name
+        FROM cats
+        LEFT JOIN families ON families.id = cats.family_id AND families.owner_id = cats.owner_id
+        WHERE cats.id = ? AND cats.owner_id = ?
+        """,
+        (cat_id, owner_id),
+    ).fetchone()
     if row is None:
         raise InputError("找不到这份档案。", 404)
     return row
@@ -155,9 +317,22 @@ def _cat_fields(body: dict[str, object], today: date) -> dict[str, object]:
     }
 
 
-def list_cats(owner_id: str) -> list[dict[str, object]]:
+def list_cats(owner_id: str, family_id: str | None = None) -> list[dict[str, object]]:
     with connection() as conn:
-        rows = conn.execute("SELECT * FROM cats WHERE owner_id = ? ORDER BY updated_at DESC", (owner_id,)).fetchall()
+        _ensure_default_family(conn, owner_id)
+        query = """
+            SELECT cats.*, families.name AS family_name
+            FROM cats
+            LEFT JOIN families ON families.id = cats.family_id AND families.owner_id = cats.owner_id
+            WHERE cats.owner_id = ?
+        """
+        params: list[object] = [owner_id]
+        if family_id:
+            parse_cat_id(family_id)
+            query += " AND cats.family_id = ?"
+            params.append(family_id)
+        query += " ORDER BY cats.updated_at DESC"
+        rows = conn.execute(query, params).fetchall()
     return [cat_dict(row) for row in rows]
 
 
@@ -174,6 +349,7 @@ def create_cat(owner_id: str, body: dict[str, object], today: date, cat_id: str 
         parse_cat_id(cat_id)
     timestamp = now_iso()
     with connection() as conn:
+        family = _resolve_family(conn, owner_id, body.get("familyId"))
         existing = conn.execute("SELECT owner_id FROM cats WHERE id = ?", (record_id,)).fetchone()
         if existing is not None:
             if existing["owner_id"] == owner_id:
@@ -182,11 +358,11 @@ def create_cat(owner_id: str, body: dict[str, object], today: date, cat_id: str 
         conn.execute(
             """
             INSERT INTO cats (
-              id, owner_id, name, photo, breed, birthday, gender, weight, personality, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              id, owner_id, family_id, name, photo, breed, birthday, gender, weight, personality, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                record_id, owner_id, fields["name"], fields["photo"], fields["breed"], fields["birthday"],
+                record_id, owner_id, family["id"], fields["name"], fields["photo"], fields["breed"], fields["birthday"],
                 fields["gender"], fields["weight"], fields["personality"], fields["notes"], timestamp, timestamp,
             ),
         )
@@ -206,13 +382,15 @@ def update_cat(owner_id: str, cat_id: str, body: dict[str, object], today: date)
     fields = _cat_fields(body, today)
     with connection() as conn:
         current = _owned_cat(conn, owner_id, cat_id)
+        target_family_id = body.get("familyId") if "familyId" in body else current["family_id"]
+        family = _resolve_family(conn, owner_id, target_family_id)
         conn.execute(
             """
-            UPDATE cats SET name = ?, photo = ?, breed = ?, birthday = ?, gender = ?, weight = ?,
+            UPDATE cats SET family_id = ?, name = ?, photo = ?, breed = ?, birthday = ?, gender = ?, weight = ?,
               personality = ?, notes = ?, updated_at = ? WHERE id = ? AND owner_id = ?
             """,
             (
-                fields["name"], fields["photo"], fields["breed"], fields["birthday"], fields["gender"],
+                family["id"], fields["name"], fields["photo"], fields["breed"], fields["birthday"], fields["gender"],
                 fields["weight"], fields["personality"], fields["notes"], now_iso(), cat_id, owner_id,
             ),
         )
@@ -692,9 +870,11 @@ def _read_visit(owner_id: str, record_id: str) -> dict[str, object]:
     return _visit_dict(row, history.get(record_id, []))
 
 
-def list_reminders(owner_id: str, today: date, cat_id: str | None = None) -> list[dict[str, object]]:
+def list_reminders(owner_id: str, today: date, cat_id: str | None = None, family_id: str | None = None) -> list[dict[str, object]]:
     if cat_id:
         parse_cat_id(cat_id)
+    if family_id:
+        parse_cat_id(family_id)
     sources = (
         ("vaccines", "vaccine", "疫苗", "item", "next_on"),
         ("dewormings", "deworm", "驱虫", "item", "next_on"),
@@ -702,19 +882,25 @@ def list_reminders(owner_id: str, today: date, cat_id: str | None = None) -> lis
     )
     items: list[dict[str, object]] = []
     with connection() as conn:
+        _ensure_default_family(conn, owner_id)
         if cat_id:
             _owned_cat(conn, owner_id, cat_id)
         for table, kind, label, title_column, next_column in sources:
             query = f"""
-                SELECT records.*, cats.name AS cat_name, cats.birthday AS cat_birthday
+                SELECT records.*, cats.name AS cat_name, cats.birthday AS cat_birthday,
+                       cats.family_id AS family_id, families.name AS family_name
                 FROM {table} AS records
                 JOIN cats ON cats.id = records.cat_id AND cats.owner_id = records.owner_id
+                LEFT JOIN families ON families.id = cats.family_id AND families.owner_id = cats.owner_id
                 WHERE records.owner_id = ? AND records.{next_column} IS NOT NULL
             """
             params: list[object] = [owner_id]
             if cat_id:
                 query += " AND records.cat_id = ?"
                 params.append(cat_id)
+            if family_id:
+                query += " AND cats.family_id = ?"
+                params.append(family_id)
             rows = conn.execute(query, params).fetchall()
             for row in rows:
                 status = reminder_status(today, date.fromisoformat(row[next_column]), row["lead_days"] or 0)
@@ -726,6 +912,8 @@ def list_reminders(owner_id: str, today: date, cat_id: str | None = None) -> lis
                     "catId": row["cat_id"],
                     "catName": row["cat_name"],
                     "catBirthday": row["cat_birthday"],
+                    "familyId": row["family_id"] or "",
+                    "familyName": row["family_name"] or DEFAULT_FAMILY_NAME,
                     "sourceKind": kind,
                     "sourceId": row["id"],
                     "title": f"{label}：{title_value}",

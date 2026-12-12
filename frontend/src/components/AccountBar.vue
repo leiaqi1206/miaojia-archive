@@ -1,7 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { api } from '../api'
 import { navigate } from '../router'
-import { clearSession, currentUser } from '../session'
+import { clearSession, currentUser, userDisplayName } from '../session'
+
+const label = computed(() => userDisplayName(currentUser.value))
+
+const initial = computed(() => {
+  const name = label.value.trim()
+  return name ? name.charAt(0).toUpperCase() : '猫'
+})
+
+const tooltip = computed(() => {
+  if (!currentUser.value) return ''
+  const nick = (currentUser.value.nickname ?? '').trim()
+  return nick ? `${nick} (@${currentUser.value.username})` : currentUser.value.username
+})
 
 async function logout() {
   try {
@@ -17,13 +31,15 @@ async function logout() {
 <template>
   <div class="topbar-actions">
     <template v-if="currentUser">
-      <span class="who">{{ currentUser.username }}</span>
-      <button class="btn btn-secondary btn-sm" type="button" @click="logout">退出</button>
+      <span class="user-chip" :title="tooltip">
+        <span class="user-avatar" aria-hidden="true">{{ initial }}</span>
+        <span class="who">{{ label }}</span>
+      </span>
+      <button class="btn btn-ghost btn-sm" type="button" @click="logout">退出</button>
     </template>
     <template v-else>
-      <button class="btn btn-secondary btn-sm" type="button" @click="navigate('/login')">登录</button>
-      <button class="btn btn-secondary btn-sm" type="button" @click="navigate('/register')">注册</button>
+      <button class="btn btn-ghost btn-sm" type="button" @click="navigate('/login')">登录</button>
+      <button class="btn btn-primary btn-sm" type="button" @click="navigate('/register')">注册账号</button>
     </template>
-    <button class="btn btn-primary btn-sm" type="button" @click="navigate(currentUser ? '/cats' : '/login')">我的猫咪</button>
   </div>
 </template>
