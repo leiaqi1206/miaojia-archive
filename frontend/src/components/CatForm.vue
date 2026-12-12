@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import BrandMark from './BrandMark.vue'
+import PhotoCropModal from './PhotoCropModal.vue'
 import { api, ApiError, errorText } from '../api'
 import {
   acknowledgeDuplicateName,
@@ -58,6 +59,9 @@ const photoError = ref('')
 const storageError = ref('')
 const isSaving = ref(false)
 const isReadingPhoto = ref(false)
+const photoInputRef = ref<HTMLInputElement | null>(null)
+const pendingCropSrc = ref('')
+const originalPhotoSrc = ref('')
 const loadedId = ref('')
 const missing = ref(false)
 
@@ -125,6 +129,8 @@ watch(
     storageError.value = ''
     missing.value = false
     dupPromptHighlighted.value = false
+    originalPhotoSrc.value = ''
+    pendingCropSrc.value = ''
     if (!id) {
       loadedId.value = ''
       form.value = emptyForm()
@@ -187,11 +193,34 @@ function insistAndSave() {
   void saveCat()
 }
 
+function openPhotoPicker() {
+  if (isReadingPhoto.value) return
+  photoInputRef.value?.click()
+}
+
 function clearPhoto() {
   form.value.photo = ''
+  originalPhotoSrc.value = ''
+  pendingCropSrc.value = ''
   photoError.value = ''
-  const input = document.getElementById('cat-photo') as HTMLInputElement | null
-  if (input) input.value = ''
+  if (photoInputRef.value) photoInputRef.value.value = ''
+}
+
+function reopenCropper() {
+  const src = originalPhotoSrc.value || form.value.photo
+  if (!src) return
+  photoError.value = ''
+  pendingCropSrc.value = src
+}
+
+function cancelCrop() {
+  pendingCropSrc.value = ''
+}
+
+function applyCroppedPhoto(croppedDataUrl: string) {
+  form.value.photo = croppedDataUrl
+  pendingCropSrc.value = ''
+  photoError.value = ''
 }
 
 function isValidImage(file: File) {
@@ -206,40 +235,29 @@ function isValidImage(file: File) {
 function readPhoto(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
+  // 立即重置 input.value，支持用户重复选择同一文件且不影响当前滚动位置
+  input.value = ''
   photoError.value = ''
   if (!file) return
   if (!isValidImage(file)) {
     photoError.value = '请选择 JPG、PNG、WebP 或 GIF 图片。'
-    input.value = ''
     return
   }
   if (file.size > 8 * 1024 * 1024) {
     photoError.value = '图片请小于 8 MB。'
-    input.value = ''
     return
   }
   isReadingPhoto.value = true
   const reader = new FileReader()
   reader.onload = () => {
-    const source = new Image()
-    source.onload = () => {
-      const scale = Math.min(1, 1000 / Math.max(source.width, source.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(source.width * scale))
-      canvas.height = Math.max(1, Math.round(source.height * scale))
-      const context = canvas.getContext('2d')
-      if (!context) photoError.value = '暂时无法处理这张图片，请换一张试试。'
-      else {
-        context.drawImage(source, 0, 0, canvas.width, canvas.height)
-        form.value.photo = canvas.toDataURL('image/jpeg', 0.82)
-      }
-      isReadingPhoto.value = false
-    }
-    source.onerror = () => {
+    const rawDataUrl = String(reader.result || '')
+    isReadingPhoto.value = false
+    if (!rawDataUrl) {
       photoError.value = '图片读取失败，请换一张试试。'
-      isReadingPhoto.value = false
+      return
     }
-    source.src = String(reader.result)
+    originalPhotoSrc.value = rawDataUrl
+    pendingCropSrc.value = rawDataUrl
   }
   reader.onerror = () => {
     photoError.value = '图片读取失败，请换一张试试。'
@@ -523,21 +541,35 @@ async function saveCat() {
               <div class="photo-picker-copy">
                 <input
                   id="cat-photo"
-                  class="visually-hidden"
+                  ref="photoInputRef"
+                  class="file-input-hidden"
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/gif"
                   :disabled="isReadingPhoto"
                   @change="readPhoto"
                 />
                 <div class="photo-picker-actions">
-                  <label class="btn btn-secondary btn-sm" for="cat-photo">
-                    {{ isReadingPhoto ? '正在处理照片…' : form.photo ? '更换照片' : '选择一张照片' }}
-                  </label>
+                  <button
+                    class="btn btn-secondary btn-sm"
+                    type="button"
+                    :disabled="isReadingPhoto"
+                    @click="openPhotoPicker"
+                  >
+                    {{ isReadingPhoto ? '正在读取照片…' : form.photo ? '更换照片' : '选择一张照片' }}
+                  </button>
+                  <button
+                    v-if="form.photo"
+                    class="btn btn-secondary btn-sm"
+                    type="button"
+                    @click="reopenCropper"
+                  >
+                    裁剪调整
+                  </button>
                   <button v-if="form.photo" class="text-button" type="button" @click="clearPhoto">
                     移除照片
                   </button>
                 </div>
-                <small>支持 JPG、PNG、WebP 或 GIF，最大 8 MB。图片会自动压缩后安全存入个人账号。</small>
+                <small>支持 JPG、PNG、WebP 或 GIF，最大 8 MB；选择后可自由拖动裁剪最满意的画面区域。</small>
                 <small v-if="photoError" class="field-error">{{ photoError }}</small>
               </div>
             </div>
@@ -576,5 +608,12 @@ async function saveCat() {
         </button>
       </div>
     </form>
+
+    <PhotoCropModal
+      v-if="pendingCropSrc"
+      :image-src="pendingCropSrc"
+      @cancel="cancelCrop"
+      @confirm="applyCroppedPhoto"
+    />
   </template>
 </template>
